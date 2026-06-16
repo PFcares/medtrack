@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MedTrack — 영업 KPI 관리</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<style>
+  :root{
+    --ink:#0F172A; --ink-soft:#334155; --muted:#64748B; --line:#E2E8F0; --line-soft:#EEF2F6;
+    --surface:#F6F8FA; --card:#FFFFFF;
+    --accent:#0D9488; --accent-deep:#0F766E; --accent-soft:#CCFBF1; --accent-tint:#F0FDFA;
+    --good:#059669; --warn:#D97706; --warn-soft:#FEF3C7; --bad:#E11D48; --bad-soft:#FFE4E6;
+    --shadow:0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.06);
+    --r:14px; --r-sm:10px;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;
+    --sans:"Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box} html,body{margin:0;padding:0}
+  body{font-family:var(--sans);background:var(--surface);color:var(--ink);-webkit-font-smoothing:antialiased;line-height:1.45}
+  .tnum{font-variant-numeric:tabular-nums;font-family:var(--mono);letter-spacing:-.01em}
+  button{font-family:inherit;cursor:pointer} input,select,textarea{font-family:inherit;font-size:14px}
+  .auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(120% 120% at 0% 0%, #0F766E 0%, #0F172A 55%, #0B1120 100%);}
+  .auth-card{width:100%;max-width:420px;background:var(--card);border-radius:18px;box-shadow:0 30px 60px rgba(2,6,23,.45);overflow:hidden}
+  .auth-head{padding:30px 30px 20px}
+  .brand{display:flex;align-items:center;gap:11px}
+  .brand .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent-deep));display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px}
+  .brand b{font-size:18px;letter-spacing:-.02em} .brand span{font-size:11px;color:var(--muted);display:block;margin-top:1px}
+  .auth-body{padding:6px 30px 30px}
+  .seg{display:flex;background:var(--line-soft);border-radius:11px;padding:4px;margin:18px 0 6px}
+  .seg button{flex:1;border:0;background:transparent;padding:9px;border-radius:8px;font-weight:600;font-size:13.5px;color:var(--muted)}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
+  .field{margin-top:14px}
+  .field label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin-bottom:6px}
+  .field input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;outline:none}
+  .field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:var(--r-sm);padding:11px 16px;font-weight:650;font-size:14px}
+  .btn:active{transform:translateY(1px)}
+  .btn-primary{background:var(--accent);color:#fff;width:100%;margin-top:20px;box-shadow:0 6px 18px -6px var(--accent)}
+  .btn-primary:hover{filter:brightness(1.06)}
+  .btn-ghost{background:transparent;color:var(--ink-soft);border:1px solid var(--line)} .btn-ghost:hover{background:var(--line-soft)}
+  .btn-sm{padding:7px 12px;font-size:12.5px;border-radius:8px}
+  .btn-danger{background:var(--bad);color:#fff} .btn-danger:hover{filter:brightness(1.06)}
+  .auth-note{margin-top:16px;font-size:12px;color:var(--muted);text-align:center;line-height:1.6}
+  .err{color:var(--bad);font-size:12.5px;margin-top:12px;min-height:16px;font-weight:500}
+  .okmsg{color:var(--good);font-size:12.5px;margin-top:12px;font-weight:500;line-height:1.5}
+  .app{display:none;min-height:100vh} .app.show{display:grid;grid-template-columns:248px 1fr}
+  .side{background:var(--ink);color:#CBD5E1;padding:20px 16px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+  .side .brand b{color:#fff}.side .brand span{color:#7C8BA1}
+  .side .who{margin:18px 0 14px;padding:11px 12px;background:rgba(255,255,255,.05);border-radius:10px;border:1px solid rgba(255,255,255,.07)}
+  .side .who .role{font-size:10.5px;letter-spacing:.08em;color:var(--accent-soft);font-weight:700}
+  .side .who .nm{color:#fff;font-weight:600;font-size:14px;margin-top:2px;word-break:break-all}
+  .nav button{width:100%;text-align:left;background:transparent;border:0;color:#94A3B8;padding:10px 12px;border-radius:9px;font-size:14px;font-weight:550;display:flex;align-items:center;gap:10px}
+  .nav button:hover{background:rgba(255,255,255,.06);color:#E2E8F0} .nav button.on{background:var(--accent);color:#fff}
+  .nav .ic{width:18px;text-align:center;opacity:.9}
+  .side .foot{margin-top:auto;display:flex;flex-direction:column;gap:6px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)}
+  .side .foot button{width:100%;text-align:left;background:transparent;border:0;color:#94A3B8;padding:9px 12px;border-radius:9px;font-size:13px;display:flex;align-items:center;gap:10px}
+  .side .foot button:hover{background:rgba(255,255,255,.06);color:#E2E8F0}
+  .main{min-width:0;display:flex;flex-direction:column}
+  .top{position:sticky;top:0;z-index:20;background:rgba(246,248,250,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:16px 28px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .top h1{font-size:21px;margin:0;letter-spacing:-.02em} .top .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .period{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .period label{font-size:12.5px;color:var(--ink-soft);font-weight:600}
+  .period select{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;outline:none}
+  .content{padding:24px 28px 60px;max-width:1180px;width:100%}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .between{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .grid{display:grid;gap:16px} .g-stat{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+  .card.pad{padding:18px}
+  .stat{padding:16px 18px} .stat .lab{font-size:12px;color:var(--muted);font-weight:600} .stat .val{font-size:24px;font-weight:750;margin-top:6px}
+  .section-h{display:flex;align-items:center;justify-content:space-between;margin:26px 0 13px;gap:12px;flex-wrap:wrap}
+  .section-h h2{font-size:16px;margin:0} .section-h h2 .cnt{color:var(--muted);font-weight:600;margin-left:6px;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);font-weight:700;padding:10px 14px;border-bottom:1px solid var(--line);background:#FBFCFD}
+  td{padding:11px 14px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+  tr:last-child td{border-bottom:0} tbody tr:hover{background:var(--accent-tint)}
+  .num{text-align:right}
+  .tag{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:650;background:var(--line-soft);color:var(--ink-soft)}
+  .tag.teal{background:var(--accent-soft);color:var(--accent-deep)}
+  .meter{height:8px;background:var(--line-soft);border-radius:99px;overflow:hidden} .meter>i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+  .pct{font-weight:750;font-size:13px}
+  .ach-good{color:var(--good)} .ach-good .meter>i{background:var(--good)}
+  .ach-warn{color:var(--warn)} .ach-warn .meter>i{background:var(--warn)}
+  .ach-bad{color:var(--bad)} .ach-bad .meter>i{background:var(--bad)}
+  .ico-btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 9px;font-size:12px;color:var(--ink-soft)}
+  .ico-btn:hover{background:var(--line-soft)} .ico-btn.del:hover{background:var(--bad-soft);color:var(--bad);border-color:var(--bad-soft)}
+  .empty{text-align:center;padding:48px 20px;color:var(--muted)} .empty .big{font-size:32px;margin-bottom:8px;opacity:.5} .empty p{margin:4px 0}
+  .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .filters select{padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;outline:none}
+  .tree-card{margin-bottom:14px;overflow:hidden}
+  .tree-head{padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+  .tree-head:hover{background:var(--accent-tint)} .tree-head .lead{display:flex;align-items:center;gap:11px;min-width:0}
+  .chev{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);transition:transform .15s;font-size:12px} .chev.open{transform:rotate(90deg)}
+  .tree-title{font-weight:700;font-size:15px} .tree-title .reg{font-weight:500;color:var(--muted);font-size:12.5px;margin-left:7px}
+  .tree-body{border-top:1px solid var(--line);background:#FBFCFD;padding:16px}
+  .ed-input{padding:9px 11px;border:1px solid var(--line);border-radius:9px;outline:none;width:100%}
+  .rm{border:1px solid var(--line);background:#fff;border-radius:9px;padding:0 11px;color:var(--bad);white-space:nowrap}
+  .prod-box{border:1px solid var(--line);border-radius:11px;padding:11px;margin-bottom:9px;background:#fff}
+  .grow{display:grid;grid-template-columns:1fr auto;gap:8px}
+  .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.42);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;z-index:100;padding:20px}
+  .modal-bg.show{display:flex}
+  .modal{background:#fff;border-radius:16px;width:100%;max-width:520px;box-shadow:0 30px 70px rgba(2,6,23,.4);max-height:90vh;overflow:auto}
+  .modal-h{padding:20px 22px 0;font-size:17px;font-weight:700} .modal-b{padding:14px 22px 4px} .modal-f{padding:14px 22px 20px;display:flex;gap:10px;justify-content:flex-end}
+  .ff{margin-bottom:13px} .ff label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin-bottom:6px}
+  .ff input,.ff select,.ff textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;outline:none;background:#fff}
+  .ff .hint{font-size:11.5px;color:var(--muted);margin-top:5px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px} .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .hrow{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:8px} .hrow input{padding:9px 11px;border:1px solid var(--line);border-radius:9px;outline:none}
+  #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:11px 18px;border-radius:11px;font-size:13.5px;font-weight:550;opacity:0;transition:.3s;z-index:200}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .banner{background:var(--warn-soft);border:1px solid #FDE68A;color:#92400E;padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:18px}
+  @media(max-width:860px){ .app.show{grid-template-columns:1fr}
+    .side{position:fixed;left:-260px;z-index:60;width:248px;transition:left .25s;box-shadow:0 0 40px rgba(0,0,0,.4)} .side.open{left:0}
+    .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:55} .scrim.show{display:block}
+    .menu-btn{display:inline-flex!important} .content{padding:18px 16px 60px} .top{padding:14px 16px} .two,.three{grid-template-columns:1fr} }
+  .menu-btn{display:none;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 11px;font-size:16px}
+</style>
+</head>
+<body>
+<div id="auth" class="auth-wrap"><div class="auth-card">
+  <div class="auth-head"><div class="brand"><div class="mark">M</div><div><b>MedTrack</b><span>영업 실적 · KPI 관리</span></div></div></div>
+  <div class="auth-body" id="authBody"></div>
+</div></div>
+
+<div id="app" class="app">
+  <div class="scrim" id="scrim" onclick="toggleSide(false)"></div>
+  <aside class="side" id="side">
+    <div class="brand"><div class="mark">M</div><div><b>MedTrack</b><span id="sideSub">관리 콘솔</span></div></div>
+    <div class="who"><div class="role" id="whoRole"></div><div class="nm" id="whoName"></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="foot">
+      <button onclick="exportExcel()"><span class="ic">▦</span> 엑셀 내보내기</button>
+      <button onclick="exportPDF()"><span class="ic">▧</span> PDF 내보내기</button>
+      <button onclick="logout()"><span class="ic">⏻</span> 로그아웃</button>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="top"><div class="row"><button class="menu-btn" onclick="toggleSide(true)">☰</button>
+      <div><h1 id="pageTitle">대시보드</h1><div class="sub" id="pageSub"></div></div></div>
+      <div class="period" id="periodControls"></div></div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+<div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
+<div id="toast"></div>
+<input type="file" id="impFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleImport(this)">
+
+<script>
+/* ===== Supabase 설정 ===== */
+const SUPABASE_URL='https://irpcmgaspnxlbdpvhdth.supabase.co';
+const SUPABASE_ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlycGNtZ2FzcG54bGJkcHZoZHRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE1NDIyOTYsImV4cCI6MjA5NzExODI5Nn0.kPBZFerT6QMNHIv8RdBdrx8W5R5c8WS94TEydhXxus8';
+let sb=null;
+
+/* ===== State ===== */
+let S={ distributors:[], kpis:[], performance:[], manualTrack:[], profiles:[] };
+let session=null;     // {role, id(distributorId|null), userId, email}
+let curTab='dash', authMode='login';
+const expandedDash=new Set();
+let kpiQ=nowYMQ().q, trackMonth=nowYMQ().m;
+let view={ year:nowYMQ().y, gran:'quarter', month:nowYMQ().m, quarter:nowYMQ().q };
+
+/* ===== Utils ===== */
+function nowYMQ(){ const d=new Date(); const m=d.getMonth()+1; return {y:d.getFullYear(),m,q:Math.floor((m-1)/3)+1}; }
+function quarterOf(m){ return Math.floor((m-1)/3)+1; }
+function monthsOfQuarter(q){ const s=(q-1)*3+1; return [s,s+1,s+2]; }
+function won(n){ if(n==null||isNaN(n)) return '0'; return '₩'+Math.round(n).toLocaleString('ko-KR'); }
+function num(n){ if(n==null||isNaN(n)) return '0'; return Math.round(n).toLocaleString('ko-KR'); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
+function getDist(id){ return S.distributors.find(d=>d.id===id); }
+function distName(id){ const d=getDist(id); return d?d.name:'(삭제됨)'; }
+function distHospitals(id){ const d=getDist(id); return d&&Array.isArray(d.hospitals)?d.hospitals:[]; }
+function distProductsOf(id){ const d=getDist(id); return d&&Array.isArray(d.products)?d.products:[]; }
+function hospName(distId,hid){ if(!hid) return '-'; const h=distHospitals(distId).find(x=>x.id===hid); return h?h.name:'(삭제됨)'; }
+function achClass(p){ if(p==null) return ''; if(p>=100) return 'ach-good'; if(p>=70) return 'ach-warn'; return 'ach-bad'; }
+function allDistIds(){ return S.distributors.map(d=>d.id); }
+function isMaster(){ return session&&session.role==='master'; }
+function scopeDists(){ return isMaster()? S.distributors : S.distributors.filter(d=>d.id===session.id); }
+function scopeDistIds(){ return scopeDists().map(d=>d.id); }
+function val(id){ const e=document.getElementById(id); return e?e.value:''; }
+const TYPE_LABEL={revenue:'매출액',quantity:'판매 수량',hospital:'병원 리스팅(등록 병원 수)',manual:'활동'};
+const TYPE_ORDER={revenue:0,quantity:1,hospital:2,manual:3};
+function unitOf(type,k){ if(type==='revenue')return '원'; if(type==='quantity')return '개'; if(type==='hospital')return '곳'; return (k&&k.unit)||'회'; }
+function fmtVal(type,v,k){ return type==='revenue'? won(v) : num(v)+' '+unitOf(type,k); }
+
+/* ===== scope ===== */
+function scopeQuarter(){ return view.gran==='month'? quarterOf(view.month) : view.quarter; }
+function scopeMonths(){ if(view.gran==='year') return [1,2,3,4,5,6,7,8,9,10,11,12]; const q=scopeQuarter(); if(view.gran==='quarter') return monthsOfQuarter(q); const s=(q-1)*3+1; const a=[]; for(let m=s;m<=view.month;m++)a.push(m); return a; }
+function scopeLabel(){ if(view.gran==='year') return view.year+'년 · 연간'; if(view.gran==='quarter') return view.year+'년 · Q'+view.quarter; return view.year+'년 · '+view.month+'월 (Q'+quarterOf(view.month)+' 누적)'; }
+
+/* ===== 집계 ===== */
+function rangeRevenue(d,y,ms){ return S.performance.filter(p=>p.distributorId===d&&p.year===y&&ms.includes(p.month)).reduce((s,p)=>s+(+p.amount||0),0); }
+function rangeQty(d,y,ms){ return S.performance.filter(p=>p.distributorId===d&&p.year===y&&ms.includes(p.month)).reduce((s,p)=>s+(+p.qty||0),0); }
+function hospCount(d){ return distHospitals(d).length; }
+function manualSum(ids,y,ms){ return S.manualTrack.filter(m=>ids.includes(m.kpiId)&&m.year===y&&ms.includes(m.month)).reduce((s,m)=>s+(+m.value||0),0); }
+function buildRows(distIds){
+  const yr=view.year, months=scopeMonths(); const monthOnly=view.gran==='month'?[view.month]:null;
+  let ks=S.kpis.filter(k=>k.year===yr&&distIds.includes(k.distributorId)); if(view.gran!=='year') ks=ks.filter(k=>k.quarter===scopeQuarter());
+  const g={}; ks.forEach(k=>{ const key=k.type+'|'+(k.type==='manual'?(k.name||''):''); let x=g[key]; if(!x){ x={type:k.type,name:k.name,unit:unitOf(k.type,k),target:0,kpiIds:[],dists:new Set()}; g[key]=x; } x.target+=(+k.target||0); x.kpiIds.push(k.id); x.dists.add(k.distributorId); });
+  return Object.values(g).map(x=>{ const ds=[...x.dists]; let actual=0,m=0;
+    if(x.type==='revenue'){ actual=ds.reduce((s,id)=>s+rangeRevenue(id,yr,months),0); if(monthOnly) m=ds.reduce((s,id)=>s+rangeRevenue(id,yr,monthOnly),0); }
+    else if(x.type==='quantity'){ actual=ds.reduce((s,id)=>s+rangeQty(id,yr,months),0); if(monthOnly) m=ds.reduce((s,id)=>s+rangeQty(id,yr,monthOnly),0); }
+    else if(x.type==='hospital'){ actual=ds.reduce((s,id)=>s+hospCount(id),0); m=actual; }
+    else { actual=manualSum(x.kpiIds,yr,months); if(monthOnly) m=manualSum(x.kpiIds,yr,monthOnly); }
+    const pct=x.target>0?actual/x.target*100:null; const label=x.type==='manual'?(x.name||'활동'):TYPE_LABEL[x.type];
+    return {type:x.type,label,unit:x.unit,target:x.target,actual,mActual:m,pct};
+  }).sort((a,b)=>TYPE_ORDER[a.type]-TYPE_ORDER[b.type]||a.label.localeCompare(b.label));
+}
+function revenueOf(ids){ const r=buildRows(ids).find(x=>x.type==='revenue'); if(r) return {target:r.target,actual:r.actual,pct:r.pct}; const a=ids.reduce((s,id)=>s+rangeRevenue(id,view.year,scopeMonths()),0); return {target:0,actual:a,pct:null}; }
+function annualRows(distIds){
+  const yr=view.year, months=[1,2,3,4,5,6,7,8,9,10,11,12];
+  const ks=S.kpis.filter(k=>k.year===yr&&distIds.includes(k.distributorId)); const g={};
+  ks.forEach(k=>{ const key=k.type+'|'+(k.type==='manual'?(k.name||''):''); let x=g[key]; if(!x){ x={type:k.type,name:k.name,unit:unitOf(k.type,k),target:0,kpiIds:[],dists:new Set()}; g[key]=x; } x.target+=(+k.target||0); x.kpiIds.push(k.id); x.dists.add(k.distributorId); });
+  return Object.values(g).map(x=>{ const ds=[...x.dists]; let actual=0;
+    if(x.type==='revenue') actual=ds.reduce((s,id)=>s+rangeRevenue(id,yr,months),0);
+    else if(x.type==='quantity') actual=ds.reduce((s,id)=>s+rangeQty(id,yr,months),0);
+    else if(x.type==='hospital') actual=ds.reduce((s,id)=>s+hospCount(id),0);
+    else actual=manualSum(x.kpiIds,yr,months);
+    const pct=x.target>0?actual/x.target*100:null; const label=x.type==='manual'?(x.name||'활동'):TYPE_LABEL[x.type];
+    return {type:x.type,label,unit:x.unit,target:x.target,actual,pct};
+  }).sort((a,b)=>TYPE_ORDER[a.type]-TYPE_ORDER[b.type]||a.label.localeCompare(b.label));
+}
+function annualRevenue(ids){ const r=annualRows(ids).find(x=>x.type==='revenue'); if(r) return {target:r.target,actual:r.actual,pct:r.pct}; const a=ids.reduce((s,id)=>s+rangeRevenue(id,view.year,[1,2,3,4,5,6,7,8,9,10,11,12]),0); return {target:0,actual:a,pct:null}; }
+
+/* ===== Data load ===== */
+async function loadAll(){
+  const [dists,hosps,prods,items,kpis,perf,mt]=await Promise.all([
+    sb.from('distributors').select('*').order('created_at'),
+    sb.from('hospitals').select('*'),
+    sb.from('products').select('*'),
+    sb.from('item_numbers').select('*'),
+    sb.from('kpis').select('*'),
+    sb.from('performance').select('*'),
+    sb.from('manual_track').select('*'),
+  ]);
+  const H=hosps.data||[], P=prods.data||[], IT=items.data||[];
+  S.distributors=(dists.data||[]).map(d=>({ id:d.id,name:d.name,region:d.region||'',
+    hospitals:H.filter(h=>h.distributor_id===d.id).map(h=>({id:h.id,name:h.name,region:h.region||''})),
+    products:P.filter(p=>p.distributor_id===d.id).map(p=>({id:p.id,name:p.name,items:IT.filter(it=>it.product_id===p.id).map(it=>({id:it.id,itemNo:it.item_no}))})) }));
+  S.kpis=(kpis.data||[]).map(k=>({id:k.id,distributorId:k.distributor_id,type:k.type,name:k.name,unit:k.unit,target:+k.target,year:k.year,quarter:k.quarter}));
+  S.performance=(perf.data||[]).map(p=>({id:p.id,distributorId:p.distributor_id,hospitalId:p.hospital_id,year:p.year,month:p.month,qty:+p.qty,amount:+p.amount,note:p.note||''}));
+  S.manualTrack=(mt.data||[]).map(m=>({id:m.id,kpiId:m.kpi_id,year:m.year,month:m.month,value:+m.value}));
+  if(isMaster()){ const {data:profs}=await sb.from('profiles').select('*'); S.profiles=(profs||[]).map(p=>({userId:p.id,email:p.email,role:p.role,distributorId:p.distributor_id})); }
+  else S.profiles=[];
+}
+async function reloadRender(){ await loadAll(); render(); }
+
+/* ===== AUTH ===== */
+function renderAuth(){
+  document.getElementById('app').classList.remove('show'); document.getElementById('auth').style.display='flex';
+  document.getElementById('authBody').innerHTML=`
+    <div class="seg"><button class="${authMode==='login'?'on':''}" onclick="setAuthMode('login')">로그인</button><button class="${authMode==='signup'?'on':''}" onclick="setAuthMode('signup')">회원가입</button></div>
+    <div id="authForm"></div>`;
+  renderAuthForm();
+}
+function setAuthMode(m){ authMode=m; renderAuth(); }
+function renderAuthForm(){
+  const f=document.getElementById('authForm');
+  if(authMode==='login'){
+    f.innerHTML=`
+      <div class="field"><label>이메일</label><input id="em" type="email" placeholder="you@company.com"></div>
+      <div class="field"><label>비밀번호</label><input id="pw" type="password" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <div class="err" id="authErr"></div>
+      <button class="btn btn-primary" onclick="doLogin()">로그인</button>
+      <div class="auth-note">대리점은 먼저 “회원가입” 후, 관리자가 대리점에 연결해야 사용할 수 있습니다.</div>`;
+  }else{
+    f.innerHTML=`
+      <div class="field"><label>이메일</label><input id="se" type="email" placeholder="you@company.com"></div>
+      <div class="field"><label>비밀번호 (6자 이상)</label><input id="sp1" type="password"></div>
+      <div class="field"><label>비밀번호 확인</label><input id="sp2" type="password"></div>
+      <div class="err" id="authErr"></div><div class="okmsg" id="authOk"></div>
+      <button class="btn btn-primary" onclick="doSignup()">회원가입</button>
+      <div class="auth-note">가입 후 관리자에게 이메일을 알려주면, 관리자가 대리점에 연결해 줍니다.</div>`;
+  }
+}
+async function doLogin(){
+  const e=document.getElementById('authErr'); e.textContent='';
+  const {error}=await sb.auth.signInWithPassword({email:val('em').trim(),password:val('pw')});
+  if(error){ e.textContent='로그인 실패: 이메일/비밀번호 확인(또는 이메일 인증 미완료).'; return; }
+  await afterLogin();
+}
+async function doSignup(){
+  const e=document.getElementById('authErr'), ok=document.getElementById('authOk'); e.textContent=''; ok.textContent='';
+  const em=val('se').trim(), a=val('sp1'), b=val('sp2');
+  if(!em){ e.textContent='이메일을 입력하세요.'; return; }
+  if(a.length<6){ e.textContent='비밀번호는 6자 이상이어야 합니다.'; return; }
+  if(a!==b){ e.textContent='비밀번호가 일치하지 않습니다.'; return; }
+  const {data,error}=await sb.auth.signUp({email:em,password:a});
+  if(error){ e.textContent='가입 실패: '+error.message; return; }
+  if(data.session){ await afterLogin(); }
+  else { ok.textContent='가입 요청 완료! 확인 이메일이 도착하면 인증 링크를 누른 뒤 로그인하세요. (인증이 꺼져 있으면 바로 로그인 가능)'; }
+}
+async function afterLogin(){
+  const {data:u}=await sb.auth.getUser(); const user=u&&u.user; if(!user){ renderAuth(); return; }
+  let prof=null; try{ const {data}=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle(); prof=data; }catch(e){}
+  if(!prof){ session={role:'distributor',id:null,userId:user.id,email:user.email}; renderUnlinked(); return; }
+  session={role:prof.role,id:prof.distributor_id,userId:user.id,email:prof.email||user.email};
+  if(session.role!=='master' && !session.id){ renderUnlinked(); return; }
+  await loadAll(); enterApp();
+}
+function renderUnlinked(){
+  document.getElementById('app').classList.remove('show'); document.getElementById('auth').style.display='flex';
+  document.getElementById('authBody').innerHTML=`<div style="margin-top:18px">
+    <p style="font-size:14px;color:var(--ink-soft);line-height:1.7">가입이 확인되었습니다.<br>(${esc(session.email||'')})<br><br><b>관리자가 회원님을 대리점에 연결</b>하면 로그인해서 사용할 수 있습니다. 관리자에게 가입한 이메일을 알려주세요.</p>
+    <button class="btn btn-primary" onclick="logout()">로그아웃</button></div>`;
+}
+async function logout(){ await sb.auth.signOut(); session=null; toggleSide(false); authMode='login'; renderAuth(); }
+
+/* ===== SHELL ===== */
+const MASTER_TABS=[{id:'dash',ic:'◎',t:'대시보드'},{id:'kpi',ic:'◈',t:'KPI 설정 (분기)'},{id:'track',ic:'▤',t:'실적 트래킹 (월별)'},{id:'dist',ic:'⬡',t:'대리점'},{id:'users',ic:'◍',t:'사용자 연결'},{id:'set',ic:'⚙',t:'설정'}];
+const DIST_TABS=[{id:'dash',ic:'◎',t:'내 대시보드'},{id:'track',ic:'▤',t:'실적 입력 (월별)'},{id:'myinfo',ic:'⬡',t:'내 정보'},{id:'myacct',ic:'⚙',t:'내 계정'}];
+function enterApp(){
+  document.getElementById('auth').style.display='none'; document.getElementById('app').classList.add('show');
+  const tabs=isMaster()?MASTER_TABS:DIST_TABS;
+  document.getElementById('whoRole').textContent=isMaster()?'MASTER ADMIN':'DISTRIBUTOR';
+  document.getElementById('whoName').textContent=isMaster()?(session.email||'전체 관리자'):distName(session.id);
+  document.getElementById('sideSub').textContent=isMaster()?'관리 콘솔':'대리점 포털';
+  document.getElementById('nav').innerHTML=tabs.map(t=>`<button data-tab="${t.id}" onclick="go('${t.id}')"><span class="ic">${t.ic}</span>${t.t}</button>`).join('');
+  curTab='dash'; renderPeriodControls(); go('dash');
+}
+function go(tab){ curTab=tab; document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab)); toggleSide(false); render(); }
+function toggleSide(o){ document.getElementById('side').classList.toggle('open',o); document.getElementById('scrim').classList.toggle('show',o); }
+function setHead(t,s){ document.getElementById('pageTitle').textContent=t; document.getElementById('pageSub').textContent=s||''; }
+function renderPeriodControls(){
+  const cy=nowYMQ().y; const yrs=[]; for(let y=cy-3;y<=cy+1;y++) yrs.push(y);
+  let h=`<label>연도</label><select onchange="setYear(this.value)">${yrs.map(y=>`<option ${y===view.year?'selected':''}>${y}</option>`).join('')}</select>
+  <label style="margin-left:4px">보기</label><select onchange="setGran(this.value)"><option value="month" ${view.gran==='month'?'selected':''}>월별</option><option value="quarter" ${view.gran==='quarter'?'selected':''}>분기별</option><option value="year" ${view.gran==='year'?'selected':''}>연도별</option></select>`;
+  if(view.gran==='month') h+=`<select onchange="setMonth(this.value)">${[...Array(12)].map((_,i)=>`<option value="${i+1}" ${view.month===i+1?'selected':''}>${i+1}월</option>`).join('')}</select>`;
+  if(view.gran==='quarter') h+=`<select onchange="setQuarter(this.value)">${[1,2,3,4].map(q=>`<option value="${q}" ${view.quarter===q?'selected':''}>Q${q}</option>`).join('')}</select>`;
+  document.getElementById('periodControls').innerHTML=h;
+}
+function setYear(v){ view.year=+v; renderPeriodControls(); render(); }
+function setGran(v){ view.gran=v; renderPeriodControls(); render(); }
+function setMonth(v){ view.month=+v; render(); }
+function setQuarter(v){ view.quarter=+v; render(); }
+function render(){
+  const c=document.getElementById('content'); if(!c) return;
+  if(!isMaster()){ const d=getDist(session.id); if(!d){ logout(); return; } }
+  if(curTab==='dash') return dashView(c);
+  if(curTab==='kpi') return kpiView(c);
+  if(curTab==='track') return trackView(c);
+  if(curTab==='dist') return distView(c);
+  if(curTab==='users') return usersView(c);
+  if(curTab==='set') return setView(c);
+  if(curTab==='myinfo') return myInfoView(c);
+  if(curTab==='myacct') return myAcctView(c);
+}
+
+/* ===== DASHBOARD ===== */
+function dashView(c){
+  const ids=isMaster()?allDistIds():[session.id];
+  setHead(isMaster()?'대시보드':distName(session.id), scopeLabel()+(isMaster()?' 전사 현황':' 내 현황'));
+  const rev=revenueOf(ids), consol=buildRows(ids);
+  const table=consol.length? `<div class="card"><table><thead><tr><th>KPI</th>${view.gran==='month'?'<th class="num">이번 달</th>':''}<th class="num">실적${view.gran==='month'?' (분기누적)':''}</th><th class="num">목표</th><th>달성률</th></tr></thead><tbody>${consol.map(rowHtml).join('')}</tbody></table></div>`
+    : emptyBox('이 기간에 설정된 KPI가 없습니다', isMaster()?'KPI 설정 탭에서 분기 KPI를 등록하세요.':'관리자가 KPI를 설정하면 표시됩니다.');
+  c.innerHTML=`
+    ${isMaster()&&S.distributors.length===0?banner('아직 대리점이 없습니다. <b>대리점</b> 메뉴에서 먼저 등록하세요.'):''}
+    <div class="grid g-stat">
+      ${stat(isMaster()?'전사 매출 목표':'내 매출 목표',won(rev.target))}
+      ${stat(isMaster()?'전사 매출 실적':'내 매출 실적',won(rev.actual))}
+      ${stat('달성률',rev.pct==null?'—':rev.pct.toFixed(1)+'%')}
+      ${stat(isMaster()?'대리점 수':'담당 병원',isMaster()?num(S.distributors.length)+'개':num(hospCount(session.id))+'곳')}
+    </div>
+    <div class="section-h"><h2>${isMaster()?'전사 합산 KPI 달성':'내 KPI 달성'} <span class="cnt">${scopeLabel()}</span></h2></div>
+    ${table}
+    ${isMaster()? `<div class="section-h"><h2>대리점별 현황 <span class="cnt">${scopeLabel()}</span></h2></div>${S.distributors.length?S.distributors.map(distDashCard).join(''):emptyBox('등록된 대리점이 없습니다','대리점을 추가하면 표시됩니다.')}`:''}`;
+}
+function rowHtml(r){ const cl=achClass(r.pct); return `<tr><td><b>${esc(r.label)}</b></td>${view.gran==='month'?`<td class="num tnum">${fmtVal(r.type,r.mActual,r)}</td>`:''}<td class="num tnum">${fmtVal(r.type,r.actual,r)}</td><td class="num tnum">${r.target>0?fmtVal(r.type,r.target,r):'-'}</td><td class="${cl}" style="min-width:120px"><div class="meter"><i style="width:${r.pct==null?0:Math.min(r.pct,100)}%"></i></div><span class="pct tnum">${r.pct==null?'-':r.pct.toFixed(1)+'%'}</span></td></tr>`; }
+function distDashCard(d){
+  const open=expandedDash.has(d.id); const rev=revenueOf([d.id]); const cl=achClass(rev.pct); const rows=buildRows([d.id]);
+  return `<div class="card tree-card"><div class="tree-head" onclick="toggleDash('${d.id}')">
+    <div class="lead"><span class="chev ${open?'open':''}">▶</span><div><div class="tree-title">⬡ ${esc(d.name)}<span class="reg">${esc(d.region||'지역 미지정')} · 병원 ${hospCount(d.id)} · KPI ${rows.length}</span></div></div></div>
+    <div style="min-width:200px;text-align:right"><div class="${cl}"><div class="meter" style="width:160px;display:inline-block;vertical-align:middle"><i style="width:${rev.pct==null?0:Math.min(rev.pct,100)}%"></i></div><span class="pct tnum" style="margin-left:8px">${rev.pct==null?'매출목표 없음':rev.pct.toFixed(1)+'%'}</span></div><div style="font-size:11.5px;color:var(--muted);margin-top:3px">실적 ${won(rev.actual)} / 목표 ${won(rev.target)}</div></div></div>
+    ${open?`<div class="tree-body">${rows.length?`<div class="card"><table><thead><tr><th>KPI</th>${view.gran==='month'?'<th class="num">이번 달</th>':''}<th class="num">실적</th><th class="num">목표</th><th>달성률</th></tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div>`:`<div style="color:var(--muted);font-size:13px">이 기간에 설정된 KPI가 없습니다.</div>`}</div>`:''}</div>`;
+}
+function toggleDash(id){ expandedDash.has(id)?expandedDash.delete(id):expandedDash.add(id); render(); }
+
+/* ===== KPI 설정 ===== */
+function kpiView(c){
+  setHead('KPI 설정','분기 단위로 대리점별 KPI를 설정합니다');
+  const list=S.kpis.filter(k=>k.year===view.year&&k.quarter===kpiQ).sort((a,b)=>distName(a.distributorId).localeCompare(distName(b.distributorId)));
+  c.innerHTML=`<div class="filters"><label style="font-size:12.5px;font-weight:600;color:var(--ink-soft)">대상 분기</label>
+    <select onchange="setKpiQ(this.value)">${[1,2,3,4].map(q=>`<option value="${q}" ${kpiQ===q?'selected':''}>${view.year}년 Q${q}</option>`).join('')}</select>
+    <button class="btn btn-primary btn-sm" style="width:auto;margin:0" onclick="kpiModal()" ${S.distributors.length?'':'disabled'}>+ KPI 추가</button></div>
+    ${list.length?`<div class="card"><table><thead><tr><th>대리점</th><th>KPI</th><th class="num">분기 목표</th><th></th></tr></thead><tbody>
+      ${list.map(k=>`<tr><td><b>${esc(distName(k.distributorId))}</b></td><td>${kpiLabel(k)}</td><td class="num tnum">${fmtVal(k.type,+k.target||0,k)}</td>
+        <td class="num" style="white-space:nowrap"><button class="ico-btn" onclick='kpiModal(${JSON.stringify(k)})'>수정</button> <button class="ico-btn del" onclick="delKpi('${k.id}')">삭제</button></td></tr>`).join('')}</tbody></table></div>`
+      : emptyBox(S.distributors.length?'이 분기에 설정된 KPI가 없습니다':'먼저 대리점을 등록하세요','매출·수량·병원 리스팅·활동 목표를 설정하세요.')}`;
+}
+function setKpiQ(v){ kpiQ=+v; render(); }
+function kpiLabel(k){ if(k.type==='manual')return '<span class="tag">활동</span> '+esc(k.name||'활동'); if(k.type==='revenue')return '<span class="tag teal">매출</span> 전체'; if(k.type==='quantity')return '<span class="tag">수량</span> 전체'; return '<span class="tag">리스팅</span> 등록 병원 수'; }
+
+/* ===== 실적 트래킹/입력 ===== */
+function trackView(c){
+  const ds=isMaster()?null:session.id;
+  setHead(isMaster()?'실적 트래킹':'실적 입력','월별로 실적을 입력합니다.'+(isMaster()?' 엑셀로 받은 데이터를 가져올 수도 있습니다.':''));
+  const q=quarterOf(trackMonth);
+  let rows=S.performance.filter(p=>p.year===view.year&&p.month===trackMonth); if(ds) rows=rows.filter(p=>p.distributorId===ds);
+  rows=rows.sort((a,b)=>distName(a.distributorId).localeCompare(distName(b.distributorId)));
+  let manualKpis=S.kpis.filter(k=>k.year===view.year&&k.quarter===q&&k.type==='manual'); if(ds) manualKpis=manualKpis.filter(k=>k.distributorId===ds);
+  const canAdd=isMaster()?S.distributors.length>0:true;
+  c.innerHTML=`<div class="filters"><label style="font-size:12.5px;font-weight:600;color:var(--ink-soft)">대상 월</label>
+    <select onchange="setTrackMonth(this.value)">${[...Array(12)].map((_,i)=>`<option value="${i+1}" ${trackMonth===i+1?'selected':''}>${view.year}년 ${i+1}월 (Q${quarterOf(i+1)})</option>`).join('')}</select>
+    <button class="btn btn-primary btn-sm" style="width:auto;margin:0" onclick="perfModal()" ${canAdd?'':'disabled'}>+ 실적 추가</button>
+    ${isMaster()?`<button class="ico-btn" onclick="document.getElementById('impFile').click()" ${S.distributors.length?'':'disabled'}>⬆ 엑셀 가져오기</button><button class="ico-btn" onclick="downloadTemplate()">템플릿 다운로드</button>`:''}</div>
+    <div class="section-h"><h2>매출 · 수량 실적 <span class="cnt">${view.year}년 ${trackMonth}월 · ${rows.length}건</span></h2></div>
+    ${rows.length?`<div class="card"><table><thead><tr>${isMaster()?'<th>대리점</th>':''}<th>병원</th><th class="num">수량</th><th class="num">매출액</th><th>비고</th><th></th></tr></thead><tbody>
+      ${rows.map(p=>`<tr>${isMaster()?`<td><b>${esc(distName(p.distributorId))}</b></td>`:''}<td>${esc(hospName(p.distributorId,p.hospitalId))}</td><td class="num tnum">${num(p.qty)}</td><td class="num tnum">${won(p.amount)}</td><td style="color:var(--muted);font-size:12.5px">${esc(p.note||'')}</td>
+        <td class="num" style="white-space:nowrap"><button class="ico-btn" onclick='perfModal(${JSON.stringify(p)})'>수정</button> <button class="ico-btn del" onclick="delPerf('${p.id}')">삭제</button></td></tr>`).join('')}</tbody></table></div>`
+      : emptyBox('이 달의 실적이 없습니다','“실적 추가”'+(isMaster()?' 또는 “엑셀 가져오기”':'')+'로 입력하세요.')}
+    <div class="section-h"><h2>활동(직접 입력) 월별 실적 <span class="cnt">Q${q} 활동 KPI</span></h2></div>
+    ${manualKpis.length?`<div class="card pad">${manualKpis.map(k=>{ const rec=S.manualTrack.find(m=>m.kpiId===k.id&&m.year===view.year&&m.month===trackMonth); return `<div class="three" style="align-items:center;margin-bottom:10px"><div style="font-size:13.5px">${isMaster()?`<b>${esc(distName(k.distributorId))}</b> · `:''}${esc(k.name||'활동')} <span class="tag">${esc(unitOf('manual',k))}</span></div><input id="mt_${k.id}" type="number" value="${rec?rec.value:''}" placeholder="0" class="ed-input"><button class="btn btn-primary btn-sm" style="width:auto;margin:0" onclick="saveManual('${k.id}')">저장</button></div>`; }).join('')}<div class="hint" style="font-size:11.5px;color:var(--muted)">월별 입력값은 분기·연도 보기에서 자동 합산됩니다.</div></div>`
+      : `<div class="card pad" style="color:var(--muted);font-size:13px">이 분기에 “활동” 유형 KPI가 없습니다.</div>`}`;
+}
+function setTrackMonth(v){ trackMonth=+v; render(); }
+async function saveManual(kpiId){
+  const k=S.kpis.find(x=>x.id===kpiId); if(!k) return;
+  const value=+val('mt_'+kpiId)||0;
+  const {error}=await sb.from('manual_track').upsert({kpi_id:kpiId,year:view.year,month:trackMonth,value},{onConflict:'kpi_id,year,month'});
+  if(error){ toast('오류: '+error.message); return; }
+  await reloadRender(); toast('저장되었습니다');
+}
+
+/* ===== 대리점 (master) ===== */
+function distView(c){
+  setHead('대리점 관리','대리점 · 지역 · 담당 병원 · 제품(아이템 넘버)을 관리합니다');
+  c.innerHTML=`<div class="section-h"><h2>대리점 <span class="cnt">${S.distributors.length}곳</span></h2><button class="btn btn-primary" style="width:auto;margin:0" onclick="distModal()">+ 대리점 추가</button></div>
+    ${S.distributors.length?S.distributors.map(d=>{ const hs=distHospitals(d.id),ps=distProductsOf(d.id);
+      const prodHtml=ps.length?ps.map(p=>{ const items=(p.items||[]).map(it=>esc(it.itemNo)).filter(Boolean); return `<div style="margin-top:4px"><b style="font-size:13px">${esc(p.name)}</b>${items.length?` <span style="color:var(--muted);font-size:12px">아이템: ${items.join(', ')}</span>`:''}</div>`; }).join(''):'<i style="color:var(--muted)">없음</i>';
+      return `<div class="card pad" style="margin-bottom:12px"><div class="between"><div style="min-width:0">
+        <div style="font-weight:700;font-size:15px">⬡ ${esc(d.name)} <span class="tag">${esc(d.region||'지역 미지정')}</span></div>
+        <div style="font-size:12.5px;color:var(--muted);margin-top:7px"><b style="color:var(--ink-soft)">담당 병원 ${hs.length}곳:</b> ${hs.length?hs.map(h=>esc(h.name)+(h.region?` (${esc(h.region)})`:'')).join(', '):'<i>없음</i>'}</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-top:7px"><b>제품 ${ps.length}종:</b>${prodHtml}</div></div>
+        <div class="row" style="align-self:flex-start"><button class="ico-btn" onclick='distModal(${JSON.stringify({id:d.id})})'>수정</button> <button class="ico-btn del" onclick="delDist('${d.id}')">삭제</button></div></div></div>`;
+    }).join(''):emptyBox('등록된 대리점이 없습니다','대리점을 추가하면서 담당 병원과 제품(아이템 넘버)도 함께 입력하세요.')}`;
+}
+
+/* ===== 사용자 연결 (master) ===== */
+function usersView(c){
+  setHead('사용자 연결','가입한 사용자를 대리점에 연결하거나 역할을 지정합니다');
+  c.innerHTML=`<div class="section-h"><h2>사용자 <span class="cnt">${S.profiles.length}명</span></h2></div>
+    ${S.profiles.length?`<div class="card"><table><thead><tr><th>이메일</th><th>역할</th><th>연결된 대리점</th><th></th></tr></thead><tbody>
+      ${S.profiles.map(p=>`<tr><td>${esc(p.email||'-')}${p.userId===session.userId?' <span class="tag teal">나</span>':''}</td>
+        <td>${p.role==='master'?'<span class="tag teal">마스터</span>':'<span class="tag">대리점</span>'}</td>
+        <td>${p.distributorId?esc(distName(p.distributorId)):'<span style="color:var(--muted)">미연결</span>'}</td>
+        <td class="num"><button class="ico-btn" onclick='userModal(${JSON.stringify(p)})'>연결/역할 변경</button></td></tr>`).join('')}</tbody></table></div>`
+      : emptyBox('가입한 사용자가 없습니다','대리점이 회원가입하면 여기에 표시됩니다.')}
+    <div class="banner" style="margin-top:16px">대리점이 “회원가입”으로 이메일 계정을 만든 뒤, 여기서 해당 사용자를 대리점에 연결하면 그 대리점 데이터에 접근할 수 있게 됩니다.</div>`;
+}
+function userModal(p){
+  openModal('사용자 연결 / 역할',`
+    <div class="ff"><label>이메일</label><input value="${esc(p.email||'')}" readonly style="background:var(--surface)"></div>
+    <div class="ff"><label>역할</label><select id="u_role" onchange="userRoleUI()"><option value="distributor" ${p.role==='distributor'?'selected':''}>대리점</option><option value="master" ${p.role==='master'?'selected':''}>마스터</option></select></div>
+    <div class="ff" id="u_distWrap"><label>연결할 대리점</label><select id="u_dist"><option value="">선택</option>${S.distributors.map(d=>`<option value="${d.id}" ${p.distributorId===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div>`,
+  async ()=>{ const role=val('u_role'); const dist=role==='distributor'?(val('u_dist')||null):null;
+    if(role==='distributor'&&!dist){ mErr('연결할 대리점을 선택하세요.'); return; }
+    const {error}=await sb.from('profiles').update({role,distributor_id:dist}).eq('id',p.userId);
+    if(error){ mErr('오류: '+error.message); return; }
+    closeModal(); await reloadRender(); toast('저장되었습니다');
+  },'저장'); setTimeout(userRoleUI,0);
+}
+function userRoleUI(){ const w=document.getElementById('u_distWrap'); if(w) w.style.display=val('u_role')==='distributor'?'':'none'; }
+
+/* ===== 설정 (master) ===== */
+function setView(c){
+  setHead('설정','내 로그인 및 데이터 관리');
+  c.innerHTML=`<div class="section-h"><h2>내 계정</h2></div>
+    <div class="card pad" style="max-width:520px">
+      <div class="ff"><label>로그인 이메일</label><input value="${esc(session.email||'')}" readonly style="background:var(--surface)"></div>
+      <div class="ff"><label>새 비밀번호 (6자 이상)</label><input id="np1" type="password" placeholder="변경 시에만"></div>
+      <div class="ff"><label>새 비밀번호 확인</label><input id="np2" type="password"></div>
+      <button class="btn btn-primary" style="width:auto" onclick="changePw('np1','np2')">비밀번호 변경</button></div>
+    <div class="section-h"><h2 style="color:var(--bad)">위험 구역</h2></div>
+    <div class="card pad" style="max-width:520px;border-color:var(--bad-soft)">
+      <p style="margin:0 0 12px;font-size:13.5px;color:var(--ink-soft)">모든 대리점·병원·제품·KPI·실적 데이터를 영구 삭제합니다(사용자 계정은 유지). 되돌릴 수 없습니다.</p>
+      <button class="btn btn-danger" onclick="resetAll()">전체 데이터 초기화</button></div>`;
+}
+async function changePw(p1,p2){
+  const a=val(p1),b=val(p2);
+  if(!a){ toast('새 비밀번호를 입력하세요'); return; }
+  if(a.length<6){ toast('비밀번호는 6자 이상'); return; }
+  if(a!==b){ toast('비밀번호가 일치하지 않습니다'); return; }
+  const {error}=await sb.auth.updateUser({password:a}); if(error){ toast('오류: '+error.message); return; }
+  toast('비밀번호가 변경되었습니다'); const e1=document.getElementById(p1),e2=document.getElementById(p2); if(e1)e1.value=''; if(e2)e2.value='';
+}
+function resetAll(){ confirmModal('전체 데이터 초기화','대리점·병원·제품·KPI·실적이 모두 삭제됩니다. 되돌릴 수 없습니다.', async ()=>{
+  const {error}=await sb.from('distributors').delete().neq('id','00000000-0000-0000-0000-000000000000');
+  if(error){ mErr('오류: '+error.message); return; } closeModal(); await reloadRender(); toast('초기화되었습니다'); },'전부 삭제'); }
+
+/* ===== 대리점 전용 ===== */
+function myInfoView(c){
+  const d=getDist(session.id); setHead('내 정보','병원·제품 정보는 관리자가 관리합니다 (조회 전용)');
+  const hs=distHospitals(d.id),ps=distProductsOf(d.id);
+  c.innerHTML=`<div class="card pad" style="margin-bottom:14px"><div style="font-weight:700;font-size:15px">⬡ ${esc(d.name)} <span class="tag">${esc(d.region||'지역 미지정')}</span></div></div>
+    <div class="section-h"><h2>담당 병원 <span class="cnt">${hs.length}곳</span></h2></div>
+    ${hs.length?`<div class="card"><table><thead><tr><th>병원명</th><th>지역</th></tr></thead><tbody>${hs.map(h=>`<tr><td><b>${esc(h.name)}</b></td><td>${esc(h.region||'-')}</td></tr>`).join('')}</tbody></table></div>`:emptyBox('등록된 병원이 없습니다','관리자에게 병원 등록을 요청하세요.')}
+    <div class="section-h"><h2>제품 · 아이템 넘버 <span class="cnt">${ps.length}종</span></h2></div>
+    ${ps.length?`<div class="card"><table><thead><tr><th>제품명</th><th>아이템 넘버</th></tr></thead><tbody>${ps.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${(p.items||[]).map(it=>esc(it.itemNo)).filter(Boolean).join(', ')||'-'}</td></tr>`).join('')}</tbody></table></div>`:emptyBox('등록된 제품이 없습니다','관리자에게 제품 등록을 요청하세요.')}`;
+}
+function myAcctView(c){
+  setHead('내 계정','로그인 비밀번호를 변경합니다');
+  c.innerHTML=`<div class="card pad" style="max-width:520px">
+    <div class="ff"><label>로그인 이메일</label><input value="${esc(session.email||'')}" readonly style="background:var(--surface)"></div>
+    <div class="ff"><label>새 비밀번호 (6자 이상)</label><input id="ap1" type="password" placeholder="변경 시에만"></div>
+    <div class="ff"><label>새 비밀번호 확인</label><input id="ap2" type="password"></div>
+    <button class="btn btn-primary" style="width:auto" onclick="changePw('ap1','ap2')">비밀번호 변경</button></div>`;
+}
+
+/* ===== helpers ===== */
+function stat(l,v){ return `<div class="card stat"><div class="lab">${l}</div><div class="val tnum">${v}</div></div>`; }
+function emptyBox(t,s){ return `<div class="card"><div class="empty"><div class="big">◍</div><p style="font-weight:600;color:var(--ink-soft)">${t}</p><p>${s}</p></div></div>`; }
+function banner(h){ return `<div class="banner">${h}</div>`; }
+
+/* ===== MODALS ===== */
+function openModal(title,body,onSave,saveLabel){
+  document.getElementById('modal').innerHTML=`<div class="modal-h">${title}</div><div class="modal-b">${body}<div class="err" id="mErr"></div></div><div class="modal-f"><button class="btn btn-ghost btn-sm" onclick="closeModal()">취소</button><button class="btn btn-primary btn-sm" style="width:auto;margin:0" id="mSave">${saveLabel||'저장'}</button></div>`;
+  document.getElementById('modalBg').classList.add('show'); document.getElementById('mSave').onclick=onSave;
+}
+function closeModal(){ document.getElementById('modalBg').classList.remove('show'); }
+function mErr(t){ const e=document.getElementById('mErr'); if(e) e.textContent=t; }
+function confirmModal(title,msg,onYes,yesLabel){ openModal(title,`<p style="font-size:13.5px;color:var(--ink-soft);line-height:1.6;margin:6px 0 0">${msg}</p>`,onYes,yesLabel||'삭제'); }
+function infoModal(title,html){ openModal(title,html,closeModal,'확인'); }
+document.getElementById('modalBg').addEventListener('click',e=>{ if(e.target.id==='modalBg') closeModal(); });
+
+/* 대리점 modal */
+let _hosp=[], _prod=[];
+function distModal(arg){
+  const ed=!!(arg&&arg.id); const d= ed? getDist(arg.id):{};
+  _hosp=(d.hospitals||[]).map(h=>({id:h.id,name:h.name,region:h.region||''}));
+  _prod=(d.products||[]).map(p=>({id:p.id,name:p.name,items:(p.items||[]).map(it=>({id:it.id,itemNo:it.itemNo}))}));
+  openModal(ed?'대리점 수정':'대리점 추가',`
+    <div class="two"><div class="ff"><label>대리점명</label><input id="d_name" value="${esc(d.name||'')}" placeholder="예: 서울중앙메디칼"></div>
+    <div class="ff"><label>지역</label><input id="d_region" value="${esc(d.region||'')}" placeholder="예: 서울"></div></div>
+    <div class="ff"><label>담당 병원</label><div id="hospRows"></div><button class="ico-btn" type="button" onclick="addHospRow()">+ 병원 추가</button><div class="hint">비워둔 행은 저장되지 않습니다.</div></div>
+    <div class="ff"><label>제품 / 아이템 넘버</label><div id="prodRows"></div><button class="ico-btn" type="button" onclick="addProd()">+ 제품 추가</button><div class="hint">제품명 아래에 아이템 넘버(SKU)를 여러 개 추가할 수 있습니다.</div></div>`,
+  async ()=>{
+    const name=val('d_name'); if(!name){ mErr('대리점명을 입력하세요.'); return; }
+    readHospRows(); readProdRows();
+    const hospitals=_hosp.filter(h=>(h.name||'').trim()).map(h=>({id:h.id||null,name:h.name.trim(),region:(h.region||'').trim()}));
+    const products=_prod.filter(p=>(p.name||'').trim()).map(p=>({name:p.name.trim(),items:(p.items||[]).filter(it=>(it.itemNo||'').trim()).map(it=>it.itemNo.trim())}));
+    document.getElementById('mSave').disabled=true;
+    try{
+      let distId=arg&&arg.id;
+      if(ed){ const {error}=await sb.from('distributors').update({name,region:val('d_region')}).eq('id',distId); if(error) throw error; }
+      else { const {data,error}=await sb.from('distributors').insert({name,region:val('d_region')}).select('id').single(); if(error) throw error; distId=data.id; }
+      await syncHospitals(distId,hospitals);
+      await syncProducts(distId,products);
+      closeModal(); await reloadRender(); toast(ed?'대리점이 저장되었습니다':'대리점이 추가되었습니다');
+    }catch(e){ mErr('오류: '+(e.message||e)); document.getElementById('mSave').disabled=false; }
+  }, ed?'수정 저장':'추가');
+  renderHospRows(); renderProdRows();
+}
+async function syncHospitals(distId,list){
+  const {data:existing}=await sb.from('hospitals').select('id').eq('distributor_id',distId);
+  const keep=list.filter(h=>h.id).map(h=>h.id);
+  const del=(existing||[]).filter(e=>!keep.includes(e.id)).map(e=>e.id);
+  if(del.length){ const {error}=await sb.from('hospitals').delete().in('id',del); if(error) throw error; }
+  for(const h of list){
+    if(h.id){ const {error}=await sb.from('hospitals').update({name:h.name,region:h.region}).eq('id',h.id); if(error) throw error; }
+    else { const {error}=await sb.from('hospitals').insert({distributor_id:distId,name:h.name,region:h.region}); if(error) throw error; }
+  }
+}
+async function syncProducts(distId,list){
+  const {error:delErr}=await sb.from('products').delete().eq('distributor_id',distId); if(delErr) throw delErr;
+  for(const p of list){
+    const {data,error}=await sb.from('products').insert({distributor_id:distId,name:p.name}).select('id').single(); if(error) throw error;
+    const items=(p.items||[]).filter(Boolean); if(items.length){ const {error:e2}=await sb.from('item_numbers').insert(items.map(it=>({product_id:data.id,item_no:it}))); if(e2) throw e2; }
+  }
+}
+function renderHospRows(){ const c=document.getElementById('hospRows'); if(!c) return; c.innerHTML=_hosp.map((h,i)=>`<div class="hrow"><input class="hr-name" data-i="${i}" value="${esc(h.name||'')}" placeholder="병원명"><input class="hr-region" data-i="${i}" value="${esc(h.region||'')}" placeholder="지역"><button class="rm" type="button" onclick="rmHospRow(${i})">✕</button></div>`).join(''); }
+function readHospRows(){ document.querySelectorAll('#hospRows .hr-name').forEach(el=>{ const i=+el.dataset.i; if(_hosp[i]) _hosp[i].name=el.value; }); document.querySelectorAll('#hospRows .hr-region').forEach(el=>{ const i=+el.dataset.i; if(_hosp[i]) _hosp[i].region=el.value; }); }
+function addHospRow(){ readHospRows(); _hosp.push({id:null,name:'',region:''}); renderHospRows(); }
+function rmHospRow(i){ readHospRows(); _hosp.splice(i,1); renderHospRows(); }
+function renderProdRows(){ const c=document.getElementById('prodRows'); if(!c) return; c.innerHTML=_prod.map((p,pi)=>`<div class="prod-box"><div class="grow" style="margin-bottom:8px"><input class="pr-name" data-pi="${pi}" value="${esc(p.name||'')}" placeholder="제품명" style="padding:9px 11px;border:1px solid var(--line);border-radius:9px;outline:none"><button class="rm" type="button" onclick="rmProd(${pi})">제품 삭제</button></div><div style="padding-left:6px">${(p.items||[]).map((it,ii)=>`<div class="grow" style="margin-bottom:6px"><input class="it-no" data-pi="${pi}" data-ii="${ii}" value="${esc(it.itemNo||'')}" placeholder="아이템 넘버 (예: X100-A)" style="padding:8px 10px;border:1px solid var(--line);border-radius:9px;outline:none"><button class="rm" type="button" onclick="rmItem(${pi},${ii})">✕</button></div>`).join('')}<button class="ico-btn" type="button" onclick="addItem(${pi})">+ 아이템 넘버</button></div></div>`).join(''); }
+function readProdRows(){ document.querySelectorAll('#prodRows .pr-name').forEach(el=>{ const pi=+el.dataset.pi; if(_prod[pi]) _prod[pi].name=el.value; }); document.querySelectorAll('#prodRows .it-no').forEach(el=>{ const pi=+el.dataset.pi,ii=+el.dataset.ii; if(_prod[pi]&&_prod[pi].items&&_prod[pi].items[ii]) _prod[pi].items[ii].itemNo=el.value; }); }
+function addProd(){ readProdRows(); _prod.push({id:null,name:'',items:[{id:null,itemNo:''}]}); renderProdRows(); }
+function rmProd(i){ readProdRows(); _prod.splice(i,1); renderProdRows(); }
+function addItem(pi){ readProdRows(); if(_prod[pi]){ _prod[pi].items=_prod[pi].items||[]; _prod[pi].items.push({id:null,itemNo:''}); } renderProdRows(); }
+function rmItem(pi,ii){ readProdRows(); if(_prod[pi]&&_prod[pi].items) _prod[pi].items.splice(ii,1); renderProdRows(); }
+
+/* KPI modal */
+function kpiModal(k){
+  const ed=!!k; k=k||{}; const type=k.type||'revenue';
+  openModal(ed?'KPI 수정':'KPI 추가',`
+    <div class="ff"><label>대리점</label><select id="k_dist">${S.distributors.map(d=>`<option value="${d.id}" ${k.distributorId===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div>
+    <div class="ff"><label>KPI 종류</label><select id="k_type" onchange="kpiTypeUI()"><option value="revenue" ${type==='revenue'?'selected':''}>매출액 — 자동 집계</option><option value="quantity" ${type==='quantity'?'selected':''}>판매 수량 — 자동 집계</option><option value="hospital" ${type==='hospital'?'selected':''}>병원 리스팅 — 자동 집계</option><option value="manual" ${type==='manual'?'selected':''}>활동(직접 입력)</option></select></div>
+    <div class="ff" id="k_nameWrap"><label>활동 이름</label><input id="k_name" value="${esc(k.name||'')}" placeholder="예: 제품설명회 횟수"></div>
+    <div class="two"><div class="ff"><label id="k_targetLab">분기 목표값</label><input id="k_target" type="number" value="${k.target||''}" placeholder="0"></div><div class="ff" id="k_unitWrap"><label>단위</label><input id="k_unit" value="${esc(k.unit||'')}" placeholder="예: 회, 건"></div></div>
+    <div class="two"><div class="ff"><label>연도</label><select id="k_year">${(function(){const cy=nowYMQ().y;let o='';for(let y=cy-3;y<=cy+1;y++)o+=`<option ${(k.year||view.year)===y?'selected':''}>${y}</option>`;return o;})()}</select></div><div class="ff"><label>분기</label><select id="k_q">${[1,2,3,4].map(q=>`<option value="${q}" ${(k.quarter||kpiQ)===q?'selected':''}>Q${q}</option>`).join('')}</select></div></div>`,
+  async ()=>{
+    const dist=val('k_dist'), type=val('k_type'), target=+val('k_target')||0;
+    if(!dist){ mErr('대리점을 선택하세요.'); return; }
+    if(target<=0){ mErr('목표값을 입력하세요.'); return; }
+    if(type==='manual'&&!val('k_name').trim()){ mErr('활동 이름을 입력하세요.'); return; }
+    const o={distributor_id:dist,type,target,year:+val('k_year'),quarter:+val('k_q'),name:type==='manual'?val('k_name').trim():null,unit:type==='manual'?(val('k_unit').trim()||'회'):null};
+    const {error}= ed? await sb.from('kpis').update(o).eq('id',k.id) : await sb.from('kpis').insert(o);
+    if(error){ mErr('오류: '+error.message); return; }
+    closeModal(); view.year=o.year; kpiQ=o.quarter; if(view.gran==='quarter') view.quarter=o.quarter; renderPeriodControls(); await reloadRender(); toast('KPI가 저장되었습니다');
+  }, ed?'수정 저장':'추가'); setTimeout(kpiTypeUI,0);
+}
+function kpiTypeUI(){ const t=val('k_type'); const show=(id,on)=>{ const e=document.getElementById(id); if(e) e.style.display=on?'':'none'; }; show('k_nameWrap',t==='manual'); show('k_unitWrap',t==='manual'); const lab=document.getElementById('k_targetLab'); if(lab) lab.textContent=t==='revenue'?'분기 목표 매출 (원)':t==='quantity'?'분기 목표 수량 (개)':t==='hospital'?'목표 병원 수 (곳)':'분기 목표값'; }
+
+/* Performance modal */
+function perfModal(p){
+  const ed=!!p; p=p||{}; const lock=!isMaster();
+  const initDist=lock?session.id:(p.distributorId||(S.distributors[0]&&S.distributors[0].id)||'');
+  const distField=lock?`<input type="hidden" id="x_dist" value="${initDist}">`:`<div class="ff"><label>대리점</label><select id="x_dist" onchange="syncHosp()">${S.distributors.map(d=>`<option value="${d.id}" ${initDist===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></div>`;
+  openModal(ed?'실적 수정':'실적 추가',`${distField}
+    <div class="ff"><label>병원 (선택)</label><select id="x_hosp">${hospOpts(initDist,p.hospitalId)}</select></div>
+    <div class="two"><div class="ff"><label>연도</label><select id="x_year">${(function(){const cy=nowYMQ().y;let o='';for(let y=cy-3;y<=cy+1;y++)o+=`<option ${(p.year||view.year)===y?'selected':''}>${y}</option>`;return o;})()}</select></div><div class="ff"><label>월</label><select id="x_month">${[...Array(12)].map((_,i)=>`<option value="${i+1}" ${(p.month||trackMonth)===i+1?'selected':''}>${i+1}월</option>`).join('')}</select></div></div>
+    <div class="two"><div class="ff"><label>수량</label><input id="x_qty" type="number" value="${p.qty||''}" placeholder="0"></div><div class="ff"><label>매출액(원)</label><input id="x_amt" type="number" value="${p.amount||''}" placeholder="0"></div></div>
+    <div class="ff"><label>비고 (선택)</label><input id="x_note" value="${esc(p.note||'')}" placeholder="메모"></div>`,
+  async ()=>{
+    const dist=val('x_dist'); if(!dist){ mErr('대리점을 선택하세요.'); return; }
+    const o={distributor_id:dist,hospital_id:val('x_hosp')||null,year:+val('x_year'),month:+val('x_month'),qty:+val('x_qty')||0,amount:+val('x_amt')||0,note:val('x_note')};
+    const {error}= ed? await sb.from('performance').update(o).eq('id',p.id) : await sb.from('performance').insert(o);
+    if(error){ mErr('오류: '+error.message); return; }
+    closeModal(); view.year=o.year; trackMonth=o.month; renderPeriodControls(); await reloadRender(); toast('실적이 저장되었습니다');
+  }, ed?'수정 저장':'추가');
+}
+function hospOpts(distId,sel){ return '<option value="">미지정</option>'+distHospitals(distId).map(h=>`<option value="${h.id}" ${sel===h.id?'selected':''}>${esc(h.name)}</option>`).join(''); }
+function syncHosp(){ const d=document.getElementById('x_dist'),h=document.getElementById('x_hosp'); if(d&&h) h.innerHTML=hospOpts(d.value,''); }
+
+/* deletes */
+function delDist(id){ const d=getDist(id); confirmModal('대리점 삭제',`'${esc(d?d.name:'')}' 대리점과 그 병원·제품·KPI·실적이 함께 삭제됩니다. 진행할까요?`, async ()=>{ const {error}=await sb.from('distributors').delete().eq('id',id); if(error){ mErr('오류: '+error.message); return; } closeModal(); await reloadRender(); toast('삭제되었습니다'); }); }
+function delKpi(id){ confirmModal('KPI 삭제','이 KPI를 삭제할까요?', async ()=>{ const {error}=await sb.from('kpis').delete().eq('id',id); if(error){ mErr('오류: '+error.message); return; } closeModal(); await reloadRender(); toast('삭제되었습니다'); }); }
+function delPerf(id){ confirmModal('실적 삭제','이 실적을 삭제할까요?', async ()=>{ const {error}=await sb.from('performance').delete().eq('id',id); if(error){ mErr('오류: '+error.message); return; } closeModal(); await reloadRender(); toast('삭제되었습니다'); }); }
+
+/* ===== Excel import ===== */
+async function handleImport(input){
+  const f=input.files&&input.files[0]; input.value=''; if(!f) return; if(typeof XLSX==='undefined'){ toast('엑셀 모듈 로딩 중'); return; }
+  try{
+    const buf=await f.arrayBuffer(); const wb=XLSX.read(buf,{type:'array'}); const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+    const ins=[]; const fail=[];
+    rows.forEach((r,i)=>{ const dn=String(r['대리점']||r['대리점명']||'').trim(); const d=S.distributors.find(x=>x.name===dn); if(!d){ fail.push(`${i+2}행: 대리점 '${dn||'(빈칸)'}' 없음`); return; } const y=+(r['연']||r['연도']||view.year)||view.year; const m=+(r['월']||0); if(m<1||m>12){ fail.push(`${i+2}행: 월 오류`); return; } const hn=String(r['병원']||'').trim(); const h=distHospitals(d.id).find(x=>x.name===hn); ins.push({distributor_id:d.id,hospital_id:h?h.id:null,year:y,month:m,qty:+r['수량']||0,amount:+r['매출액']||0,note:String(r['비고']||'')}); });
+    if(ins.length){ const {error}=await sb.from('performance').insert(ins); if(error){ toast('오류: '+error.message); return; } }
+    await reloadRender(); toast(`${ins.length}건 가져오기 완료${fail.length?`, ${fail.length}건 실패`:''}`);
+    if(fail.length) infoModal('가져오기 일부 실패',`<p style="font-size:13px;color:var(--ink-soft);line-height:1.7;margin:6px 0 0">${fail.slice(0,20).map(esc).join('<br>')}${fail.length>20?'<br>…외 '+(fail.length-20)+'건':''}</p>`);
+  }catch(e){ console.error(e); toast('파일을 읽지 못했습니다'); }
+}
+function downloadTemplate(){ if(typeof XLSX==='undefined'){ toast('엑셀 모듈 로딩 중'); return; } const ex=[{'대리점':S.distributors[0]?S.distributors[0].name:'서울중앙메디칼','병원':'세브란스병원','연':view.year,'월':1,'수량':10,'매출액':5000000,'비고':''}]; const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(ex),'실적'); XLSX.writeFile(wb,'MedTrack_실적_템플릿.xlsx'); toast('템플릿을 내려받았습니다. 대리점명은 등록된 이름과 똑같이 입력하세요.'); }
+
+/* ===== Export ===== */
+function exportExcel(){
+  if(typeof XLSX==='undefined'){ toast('엑셀 모듈 로딩 중'); return; }
+  const yr=view.year, months=scopeMonths(); const ds=scopeDists(), ids=scopeDistIds();
+  const summary=ds.map(d=>{ const r=revenueOf([d.id]); return {'대리점':d.name,'지역':d.region||'','담당병원수':hospCount(d.id),'제품수':distProductsOf(d.id).length,'매출목표':r.target,'매출실적':r.actual,'달성률(%)':r.pct==null?'':+r.pct.toFixed(1)}; });
+  const consol=buildRows(ids).map(r=>({'KPI':r.label,'실적':r.actual,'목표':r.target,'단위':r.unit,'달성률(%)':r.pct==null?'':+r.pct.toFixed(1)}));
+  const perKpi=[]; ds.forEach(d=>buildRows([d.id]).forEach(r=>perKpi.push({'대리점':d.name,'KPI':r.label,'실적':r.actual,'목표':r.target,'단위':r.unit,'달성률(%)':r.pct==null?'':+r.pct.toFixed(1)})));
+  const perf=S.performance.filter(p=>p.year===yr&&months.includes(p.month)&&ids.includes(p.distributorId)).sort((a,b)=>a.month-b.month).map(p=>({'연':p.year,'월':p.month,'대리점':distName(p.distributorId),'병원':hospName(p.distributorId,p.hospitalId),'수량':p.qty||0,'매출액':p.amount||0,'비고':p.note||''}));
+  const prods=[]; ds.forEach(d=>distProductsOf(d.id).forEach(p=>{ const items=(p.items||[]); if(items.length) items.forEach(it=>prods.push({'대리점':d.name,'제품명':p.name,'아이템넘버':it.itemNo})); else prods.push({'대리점':d.name,'제품명':p.name,'아이템넘버':''}); }));
+  const annC=annualRows(ids).map(r=>({'KPI':r.label,'연간 실적':r.actual,'연간 목표(분기 합산)':r.target,'단위':r.unit,'연간 달성률(%)':r.pct==null?'':+r.pct.toFixed(1)}));
+  const annD=ds.map(d=>{ const r=annualRevenue([d.id]); return {'대리점':d.name,'연간 매출목표(분기 합산)':r.target,'연간 매출실적':r.actual,'연간 달성률(%)':r.pct==null?'':+r.pct.toFixed(1)}; });
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary.length?summary:[{'대리점':'없음'}]),'대리점 요약');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(consol.length?consol:[{'KPI':'없음'}]),isMaster()?'전사 합산':'KPI 합산');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(perKpi.length?perKpi:[{'대리점':'없음'}]),'대리점별 KPI');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(perf.length?perf:[{'연':''}]),'실적 상세');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(prods.length?prods:[{'대리점':'없음'}]),'제품 · 아이템');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(annC.length?annC:[{'KPI':'없음'}]),`연간 합산 ${yr}`);
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(annD.length?annD:[{'대리점':'없음'}]),`연간 대리점별 ${yr}`);
+  XLSX.writeFile(wb,`MedTrack_${(isMaster()?'전사':distName(session.id))}_${scopeLabel().replace(/[^0-9A-Za-z가-힣]/g,'_')}.xlsx`); toast('엑셀 파일이 내보내졌습니다');
+}
+function buildReportNode(){
+  const yr=view.year, months=scopeMonths(); const ds=scopeDists(), ids=scopeDistIds(); const who=isMaster()?'전사 종합':distName(session.id);
+  const rev=revenueOf(ids), consol=buildRows(ids);
+  const distRows=ds.map(d=>{ const r=revenueOf([d.id]); const p=r.pct==null?'—':r.pct.toFixed(1)+'%'; return `<tr><td>${esc(d.name)}</td><td>${esc(d.region||'-')}</td><td style="text-align:right">${hospCount(d.id)}</td><td style="text-align:right">${won(r.target)}</td><td style="text-align:right">${won(r.actual)}</td><td style="text-align:right">${p}</td></tr>`; }).join('');
+  const consolRows=consol.map(r=>`<tr><td>${esc(r.label)}</td><td style="text-align:right">${fmtVal(r.type,r.actual,r)}</td><td style="text-align:right">${r.target>0?fmtVal(r.type,r.target,r):'-'}</td><td style="text-align:right">${r.pct==null?'—':r.pct.toFixed(1)+'%'}</td></tr>`).join('');
+  const perf=S.performance.filter(p=>p.year===yr&&months.includes(p.month)&&ids.includes(p.distributorId)).sort((a,b)=>a.month-b.month);
+  const perfRows=perf.map(p=>`<tr><td>${p.month}월</td><td>${esc(distName(p.distributorId))}</td><td>${esc(hospName(p.distributorId,p.hospitalId))}</td><td style="text-align:right">${num(p.qty)}</td><td style="text-align:right">${won(p.amount)}</td></tr>`).join('');
+  const th=`background:#0F766E;color:#fff;padding:8px 10px;font-size:12px;text-align:left`, td=`padding:7px 10px;border-bottom:1px solid #E2E8F0;font-size:12px`;
+  const node=document.createElement('div'); node.style.cssText="position:absolute;left:-10000px;top:0;width:760px;background:#fff;padding:34px;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#0F172A;";
+  node.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0F766E;padding-bottom:12px;margin-bottom:18px"><div><div style="font-size:24px;font-weight:800">MedTrack 영업 실적 보고서</div><div style="color:#64748B;font-size:13px;margin-top:4px">${esc(who)} · ${esc(scopeLabel())}</div></div><div style="text-align:right;font-size:11px;color:#94A3B8">출력일 ${new Date().toLocaleString('ko-KR')}</div></div>
+    <div style="display:flex;gap:12px;margin-bottom:22px">${[['매출 목표',won(rev.target)],['매출 실적',won(rev.actual)],['달성률',rev.pct==null?'—':rev.pct.toFixed(1)+'%'],['대리점 수',ds.length+'개']].map(s=>`<div style="flex:1;border:1px solid #E2E8F0;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#64748B">${s[0]}</div><div style="font-size:18px;font-weight:700;margin-top:4px">${s[1]}</div></div>`).join('')}</div>
+    <div style="font-size:15px;font-weight:700;margin:6px 0 8px">KPI 달성</div><table style="width:100%;border-collapse:collapse;margin-bottom:22px"><thead><tr><th style="${th}">KPI</th><th style="${th};text-align:right">실적</th><th style="${th};text-align:right">목표</th><th style="${th};text-align:right">달성률</th></tr></thead><tbody>${consolRows||`<tr><td style="${td}" colspan="4">데이터 없음</td></tr>`}</tbody></table>
+    <div style="font-size:15px;font-weight:700;margin:6px 0 8px">대리점별 현황</div><table style="width:100%;border-collapse:collapse;margin-bottom:22px"><thead><tr><th style="${th}">대리점</th><th style="${th}">지역</th><th style="${th};text-align:right">병원수</th><th style="${th};text-align:right">매출목표</th><th style="${th};text-align:right">매출실적</th><th style="${th};text-align:right">달성률</th></tr></thead><tbody>${distRows||`<tr><td style="${td}" colspan="6">데이터 없음</td></tr>`}</tbody></table>
+    <div style="font-size:15px;font-weight:700;margin:6px 0 8px">연간 누계 (${yr}년 · 분기 목표 합산)</div><table style="width:100%;border-collapse:collapse;margin-bottom:22px"><thead><tr><th style="${th}">KPI</th><th style="${th};text-align:right">연간 실적</th><th style="${th};text-align:right">연간 목표</th><th style="${th};text-align:right">달성률</th></tr></thead><tbody>${annualRows(ids).map(r=>`<tr><td>${esc(r.label)}</td><td style="text-align:right">${fmtVal(r.type,r.actual,r)}</td><td style="text-align:right">${r.target>0?fmtVal(r.type,r.target,r):'-'}</td><td style="text-align:right">${r.pct==null?'—':r.pct.toFixed(1)+'%'}</td></tr>`).join('')||`<tr><td style="${td}" colspan="4">데이터 없음</td></tr>`}</tbody></table>
+    <div style="font-size:15px;font-weight:700;margin:6px 0 8px">실적 상세</div><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">월</th><th style="${th}">대리점</th><th style="${th}">병원</th><th style="${th};text-align:right">수량</th><th style="${th};text-align:right">매출액</th></tr></thead><tbody>${perfRows||`<tr><td style="${td}" colspan="5">데이터 없음</td></tr>`}</tbody></table>`;
+  return node;
+}
+async function exportPDF(){
+  if(typeof html2canvas==='undefined'||!window.jspdf){ toast('PDF 모듈 로딩 중'); return; }
+  toast('PDF를 생성하는 중...'); const node=buildReportNode(); document.body.appendChild(node);
+  try{ const canvas=await html2canvas(node,{scale:2,backgroundColor:'#ffffff'}); const {jsPDF}=window.jspdf; const pdf=new jsPDF('p','mm','a4'); const pw=pdf.internal.pageSize.getWidth(),ph=pdf.internal.pageSize.getHeight(); const iw=pw,ih=canvas.height*iw/canvas.width; const img=canvas.toDataURL('image/png'); let left=ih,pos=0; pdf.addImage(img,'PNG',0,pos,iw,ih); left-=ph; while(left>0){ pos-=ph; pdf.addPage(); pdf.addImage(img,'PNG',0,pos,iw,ih); left-=ph; } pdf.save(`MedTrack_${(isMaster()?'전사':distName(session.id))}_${scopeLabel().replace(/[^0-9A-Za-z가-힣]/g,'_')}.pdf`); toast('PDF가 내보내졌습니다'); }
+  catch(e){ console.error(e); toast('PDF 생성 오류'); } finally{ document.body.removeChild(node); }
+}
+
+/* ===== boot ===== */
+(function init(){
+  if(!window.supabase){ document.body.innerHTML='<div style="padding:40px;font-family:sans-serif;line-height:1.7;max-width:640px;margin:40px auto"><h2>연결 라이브러리를 불러오지 못했습니다</h2><p>이 파일은 <b>GitHub Pages</b> 등 실제 웹에 올려서 열어야 정상 동작합니다. Claude 미리보기에서는 외부 스크립트(Supabase)가 차단될 수 있어, 화면이 비어 보이거나 이 메시지가 보일 수 있습니다.</p></div>'; return; }
+  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON);
+  boot();
+})();
+async function boot(){ try{ const {data}=await sb.auth.getSession(); if(data&&data.session) await afterLogin(); else renderAuth(); }catch(e){ console.error(e); renderAuth(); } }
+</script>
+</body>
+</html>
